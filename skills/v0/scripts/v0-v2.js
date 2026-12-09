@@ -24,7 +24,8 @@ function withPagination(path, { limit, cursor }) {
     query.set('limit', limit)
   }
   if (cursor) query.set('cursor', cursor)
-  return query.size ? `${path}?${query}` : path
+  const encoded = query.toString()
+  return encoded ? `${path}?${encoded}` : path
 }
 
 function createV2Client(getApiKey) {

@@ -1,6 +1,7 @@
 # v0 CLI reference
 
-From the repository root, use `node skills/v0/scripts/v0.js --help` to see
+Use Node.js 18 or newer. From the repository root, run
+`node skills/v0/scripts/v0.js --help` to see
 supported commands. From another project, use the absolute path to the installed
 skill's `scripts/v0.js`. The CLI prints results as JSON and errors to standard
 error. Help is plain text and can be read before you configure an API key.
@@ -28,6 +29,11 @@ profile. `config show` includes `keySource` and, when a profile supplies the key
 
 The v1 API is the default. Add `--api-version v2` to choose v2. Add
 `--profile <name>` to select an account for a command.
+
+Quote prompts, messages, and search queries as one shell argument. Use `--`
+before free text that contains option tokens. Put options before the separator.
+For example, `send_message chat_id -- Explain --api-version v2` sends the text
+`Explain --api-version v2` to the selected API version.
 
 | Command | v1 | v2 |
 | --- | --- | --- |
@@ -60,6 +66,8 @@ Pass the previous response's cursor as `--cursor` for the next list page.
 The v2 file commands return the project-relative path in `name`. When content
 is requested, `source` uses the accompanying `encoding`, either `utf8` or
 `base64`. Decode Base64 before writing binary files.
+When any explicitly requested paths are absent, the response lists them in
+`missing` and returns the files that matched.
 
 For v2 imports, pass the project root and the exact files to upload. For a ZIP
 download, pass a path whose parent directory exists. Reuse the chat ID from an

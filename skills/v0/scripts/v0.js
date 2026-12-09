@@ -3,7 +3,7 @@
 const os = require('os')
 const path = require('path')
 const fs = require('fs')
-const { isUtf8 } = require('node:buffer')
+const { TextDecoder } = require('node:util')
 const { createV2Client } = require('./v0-v2.js')
 
 const BASE_URL = 'https://api.v0.dev/v1'
@@ -451,14 +451,73 @@ function formatVersionResult(chatId, version) {
 
 // ─── CLI ──────────────────────────────────────────────────────────────────────
 
+const globalOptions = ['--api-key', '--profile', '--api-version']
+
+function optionValue(args, index) {
+  const value = args[index + 1]
+  if (!value || value.startsWith('--')) throw new Error(`${args[index]} requires a value`)
+  return value
+}
+
 function takeOption(args, option) {
   const index = args.indexOf(option)
   if (index === -1) return
   if (args.includes(option, index + 1)) throw new Error(`${option} can only be supplied once`)
-  const value = args[index + 1]
-  if (!value || value.startsWith('--')) throw new Error(`${option} requires a value`)
+  const value = optionValue(args, index)
   args.splice(index, 2)
   return value
+}
+
+function splitTextCommand(argv) {
+  let commandIndex = 0
+  while (globalOptions.includes(argv[commandIndex])) {
+    optionValue(argv, commandIndex)
+    commandIndex += 2
+  }
+  const command = argv[commandIndex]
+  if (!['create_chat', 'send_message', 'search_chats'].includes(command)) return
+
+  const flags = command === 'search_chats' ? ['-f', '--files'] : []
+  const valued = command === 'create_chat' ? [...globalOptions, '--privacy'] : globalOptions
+  const options = argv.slice(0, commandIndex)
+  const raw = argv.slice(commandIndex + 1)
+  const separator = raw.indexOf('--')
+  const args = separator < 0 ? raw : raw.slice(0, separator)
+  const literal = separator < 0 ? [] : raw.slice(separator + 1)
+  const positionals = []
+
+  let start = 0
+  while (start < args.length) {
+    const arg = args[start]
+    if (valued.includes(arg)) {
+      options.push(arg, optionValue(args, start))
+      start += 2
+    } else if (flags.includes(arg)) {
+      options.push(arg)
+      start += 1
+    } else if (command === 'send_message' && !positionals.length) {
+      positionals.push(arg)
+      start += 1
+    } else {
+      break
+    }
+  }
+
+  let end = args.length
+  while (end > start) {
+    const last = args[end - 1]
+    if (valued.includes(last)) throw new Error(`${last} requires a value`)
+    if (flags.includes(last)) {
+      end -= 1
+    } else if (end - start >= 2 && valued.includes(args[end - 2])) {
+      optionValue(args, end - 2)
+      end -= 2
+    } else {
+      break
+    }
+  }
+  options.push(...args.slice(end))
+  return { command, options, args: [...positionals, ...args.slice(start, end), ...literal] }
 }
 
 function takePrivacy(args) {
@@ -471,6 +530,22 @@ function takePrivacy(args) {
 
 function formatV2File({ path: name, content, encoding }) {
   return { name, lang: detectLang(name), source: content, encoding }
+}
+
+function selectV2Files(files, requested) {
+  if (!requested.length) return { files: files.map(formatV2File) }
+  const paths = new Set(files.map(file => file.path))
+  const missing = [...new Set(requested)].filter(name => !paths.has(name))
+  const selected = files.filter(file => requested.includes(file.path)).map(formatV2File)
+  return missing.length ? { files: selected, missing } : { files: selected }
+}
+
+async function getV1WriteResult(chatId, fetchVersion) {
+  try {
+    return formatVersionResult(chatId, await fetchVersion())
+  } catch (error) {
+    throw new Error(`v0 accepted the write for chat ${chatId}, but the updated files could not be retrieved: ${error.message}`)
+  }
 }
 
 async function getV2WriteResult(v2, chatId, message) {
@@ -500,6 +575,7 @@ function readProjectFiles(directory, inputs) {
   const root = fs.realpathSync(directory)
   if (!fs.statSync(root).isDirectory()) throw new Error('The project path must be a directory')
   const selected = new Set()
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
   return inputs.map(input => {
     if (path.isAbsolute(input)) throw new Error('Import files must use project-relative paths')
     const source = path.resolve(root, input)
@@ -510,8 +586,12 @@ function readProjectFiles(directory, inputs) {
     if (selected.has(name)) throw new Error(`Import file listed more than once: ${name}`)
     selected.add(name)
     const bytes = fs.readFileSync(actual)
-    const encoding = isUtf8(bytes) ? 'utf8' : 'base64'
-    return { name, content: bytes.toString(encoding), encoding }
+    try {
+      return { name, content: decoder.decode(bytes), encoding: 'utf8' }
+    } catch (error) {
+      if (error.code !== 'ERR_ENCODING_INVALID_ENCODED_DATA') throw error
+      return { name, content: bytes.toString('base64'), encoding: 'base64' }
+    }
   })
 }
 
@@ -574,15 +654,17 @@ async function saveChatZip(v2, chatId, destination) {
 async function main() {
   try {
     const commandLine = process.argv.slice(2)
+    const textCommand = splitTextCommand(commandLine)
+    const options = textCommand?.options ?? commandLine
     const globalOpts = {
-      apiKey: takeOption(commandLine, '--api-key'),
-      profile: takeOption(commandLine, '--profile')
+      apiKey: takeOption(options, '--api-key'),
+      profile: takeOption(options, '--profile')
     }
     cliKeyOptions = globalOpts
-    const apiVersion = takeOption(commandLine, '--api-version') || 'v1'
+    const apiVersion = takeOption(options, '--api-version') || 'v1'
     if (!['v1', 'v2'].includes(apiVersion)) throw new Error('--api-version must be v1 or v2')
     const v2 = apiVersion === 'v2' ? createV2Client(getApiKey) : null
-    const [command, ...args] = commandLine
+    const [command, ...args] = textCommand ? [textCommand.command, ...textCommand.args] : commandLine
 
     switch (command) {
       case 'get_chat_list': {
@@ -598,6 +680,7 @@ async function main() {
         const versionId = takeOption(args, '--version')
         const [chatId] = args
         if (!chatId) throw new Error('chatId is required')
+        if (v2 && args.length > 1) throw new Error('Usage: get_file_list <chatId>')
         if (v2 && versionId) throw new Error('--version is available with v1 only')
         const result = v2
           ? { files: (await v2.getFiles(chatId)).files.map(({ path: name, encoding }) => ({
@@ -613,17 +696,14 @@ async function main() {
         if (!chatId) throw new Error('chatId is required')
         if (v2 && versionId) throw new Error('--version is available with v1 only')
         const result = v2
-          ? { files: (await v2.getFiles(chatId)).files
-              .filter(file => !files.length || files.includes(file.path)).map(formatV2File) }
+          ? selectV2Files((await v2.getFiles(chatId)).files, files)
           : await getFileContent(chatId, { files, versionId })
         console.log(JSON.stringify(result, null, 2))
         break
       }
       case 'search_chats': {
-        const allArgs = [...args]
-        const searchFiles = allArgs.includes('--files') || allArgs.includes('-f')
-        const filteredArgs = allArgs.filter(a => a !== '--files' && a !== '-f')
-        const query = filteredArgs.join(' ')
+        const searchFiles = options.includes('--files') || options.includes('-f')
+        const query = args.join(' ')
         if (!query) throw new Error('Search query is required')
         if (v2 && searchFiles) throw new Error('Use get_file_list on a specific v2 chat. File-name search across chats is available with v1 only')
         const result = v2 ? await v2.searchChats(query) : await searchChats(query, { searchFiles })
@@ -631,7 +711,7 @@ async function main() {
         break
       }
       case 'create_chat': {
-        const privacy = takePrivacy(args)
+        const privacy = takePrivacy(options)
         const prompt = args.join(' ')
         if (!prompt) throw new Error('Prompt is required')
         if (v2) {
@@ -643,8 +723,9 @@ async function main() {
         }
         const chat = await createChat(prompt, { privacy })
         const chatId = chat.id || chat.chatId
-        const version = await pollUntilComplete(chatId)
-        console.log(JSON.stringify(formatVersionResult(chatId, version), null, 2))
+        if (!chatId) throw new Error('v0 did not return a chat ID')
+        const result = await getV1WriteResult(chatId, () => pollUntilComplete(chatId))
+        console.log(JSON.stringify(result, null, 2))
         break
       }
       case 'send_message': {
@@ -660,8 +741,8 @@ async function main() {
         const versionsBefore = await getVersionList(chatId)
         const prevVersionId = (versionsBefore.data || [])[0]?.id
         await sendMessage(chatId, message)
-        const version = await waitForNewVersion(chatId, prevVersionId)
-        console.log(JSON.stringify(formatVersionResult(chatId, version), null, 2))
+        const result = await getV1WriteResult(chatId, () => waitForNewVersion(chatId, prevVersionId))
+        console.log(JSON.stringify(result, null, 2))
         break
       }
       case 'get_version_list': {
@@ -827,6 +908,7 @@ async function main() {
         console.log('  --api-key <key>                                   Override API key for this call')
         console.log('  --profile <name>                                  Use specific profile for this call')
         console.log('  --api-version v1|v2                               Select API version (default v1)')
+        console.log('  --                                                Treat remaining prompt, message, or search words as text')
     }
   } catch (err) {
     console.error('Error:', err.message)

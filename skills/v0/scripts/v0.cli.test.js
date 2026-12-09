@@ -8,13 +8,23 @@ const test = require('node:test')
 const cli = path.join(__dirname, 'v0.js')
 const syntheticKey = 'v0-synthetic-env-key'
 const profileKey = 'v0-synthetic-profile-key'
+const legacyTestDirs = []
+
+process.once('exit', () => {
+  for (const dir of legacyTestDirs) fs.rmSync(dir, { recursive: true, force: true })
+})
 
 // Stubs every fetch in the subprocess. Unexpected or skipped requests fail closed.
 function runCli(t, args, {
-  requests = [], profiles = {}, activeProfile = 'default', env = {}, prepare, entry = cli, expiredTimeout = false
+  requests = [], profiles = {}, activeProfile = 'default', env = {}, prepare, entry = cli,
+  expiredTimeout = false, expireV1Poll = false
 } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'v0-cli-test-'))
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  if (typeof t.after === 'function') {
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  } else {
+    legacyTestDirs.push(dir)
+  }
   const fixture = path.join(dir, 'fetch.cjs')
   const trace = path.join(dir, 'requests.ndjson')
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ profiles, activeProfile }))
@@ -23,6 +33,15 @@ function runCli(t, args, {
     const assert = require('node:assert/strict');
     const requests = ${JSON.stringify(requests)};
     if (${expiredTimeout}) AbortSignal.timeout = () => AbortSignal.abort();
+    if (${expireV1Poll}) {
+      let time = Date.now();
+      Date.now = () => time;
+      const schedule = globalThis.setTimeout;
+      globalThis.setTimeout = (callback, _delay, ...args) => {
+        time += 200_000;
+        return schedule(callback, 0, ...args);
+      };
+    }
     let index = 0;
     globalThis.fetch = async (input, init = {}) => {
       const url = new URL(input);
@@ -114,6 +133,48 @@ test('v1 follow-up waits for a new version and keeps the JSON result', t => {
     chatId, versionId, demoUrl: null,
     files: [{ name: 'app.tsx', lang: 'typescript', source: '// synthetic source' }]
   })
+})
+
+test('v1 keeps option text inside messages and supports an explicit end of options', t => {
+  const inputs = [
+    { words: ['Please', 'document', '--api-version', 'v2', 'usage'], key: syntheticKey },
+    { words: ['--', 'Please', 'document', '--api-version', 'v2'], key: profileKey, options: ['--profile', 'team'] }
+  ]
+  for (const { words, key, options = [] } of inputs) {
+    const message = words.filter(word => word !== '--').join(' ')
+    const result = runCli(t, [...options, 'send_message', chatId, ...words], {
+      profiles: { team: { key: profileKey } },
+      requests: [
+        { path: versionPath, key, response: { data: [{ id: 'previous_version', status: 'completed' }] } },
+        { path: `/v1/chats/${chatId}/messages`, method: 'POST', key,
+          body: { message }, response: { id: 'message_fixture' } },
+        { path: versionPath, key, response: { data: [completed] } },
+        { path: `${versionPath}/${versionId}?includeDefaultFiles=true`, key,
+          response: { id: versionId, files: files.slice(0, 1) } }
+      ]
+    })
+    assert.equal(output(result).chatId, chatId)
+  }
+})
+
+test('v1 creation and follow-up retain the accepted chat ID when polling times out', t => {
+  const pending = { path: versionPath, response: { data: [{ id: 'pending_version', status: 'pending' }] } }
+  const writes = [
+    { args: ['create_chat', 'fixture prompt'], requests: [
+      { path: '/v1/chats', method: 'POST', body: { message: 'fixture prompt' }, response: { id: chatId } }
+    ] },
+    { args: ['send_message', chatId, 'fixture follow-up'], requests: [
+      { path: versionPath, response: { data: [completed] } },
+      { path: `/v1/chats/${chatId}/messages`, method: 'POST',
+        body: { message: 'fixture follow-up' }, response: { id: 'message_fixture' } }
+    ] }
+  ]
+  for (const { args, requests } of writes) {
+    const result = runCli(t, args, { expireV1Poll: true, requests: [...requests, pending] })
+    assert.equal(result.status, 1)
+    assert.equal(result.stdout, '')
+    assert.match(result.stderr, new RegExp(`accepted the write for chat ${chatId}.*timed out`, 'i'))
+  }
 })
 
 test('v1 list defaults to offset pagination and preserves its response envelope', t => {
@@ -312,6 +373,17 @@ test('v2 read matches exact source paths and preserves UTF-8 and Base64 bytes', 
   ] })
 })
 
+test('v2 read reports each missing source path, including when all requested paths are absent', t => {
+  const options = { requests: [{ path: `${v2ChatPath}/files`, response: { files: v2Files } }] }
+  const allMissing = runCli(t, [...v2Args, 'get_file_content', chatId, 'app/page.ts'], options)
+  assert.deepEqual(output(allMissing), { files: [], missing: ['app/page.ts'] })
+  const mixed = runCli(t, [...v2Args, 'get_file_content', chatId, 'app/page.ts', 'assets/icon.png'], options)
+  assert.deepEqual(output(mixed), {
+    files: [{ name: 'assets/icon.png', lang: 'text', encoding: 'base64', source: 'AP+A' }],
+    missing: ['app/page.ts']
+  })
+})
+
 test('v2 read paginates message history and returns an individual encoded message', t => {
   const message = { id: 'message/fixture', chatId, role: 'assistant', content: 'Fixture message' }
   const page = { messages: [message], cursor: null }
@@ -378,6 +450,12 @@ test('v2 read rejects invalid and version-specific arguments before requesting d
   }
 })
 
+test('v2 file listing rejects an extra positional argument', t => {
+  const result = runCli(t, [...v2Args, 'get_file_list', chatId, 'app/page.tsx'])
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /Usage: get_file_list <chatId>/)
+})
+
 test('v2 read propagates no-files HTTP 404 without claiming an empty project', t => {
   const result = runCli(t, [...v2Args, 'get_file_list', chatId], {
     requests: [{ path: `${v2ChatPath}/files`, status: 404, response: { message: 'Fixture project has no files' } }]
@@ -410,6 +488,14 @@ function v2SendRequest(filesStatus) {
 
 test('v2 write create sends message and privacy, then returns chat ID and files', t => {
   const result = runCli(t, v2CreateArgs, { requests: [v2CreateRequest, v2FileRequest] })
+  assert.deepEqual(output(result), { chatId, files: [generated] })
+})
+
+test('v2 create preserves privacy option words in a prompt when privacy is set separately', t => {
+  const words = ['Document', '--privacy', 'public', 'usage']
+  const args = [...v2Args, 'create_chat', '--privacy', 'private', ...words]
+  const request = { ...v2CreateRequest, body: { message: words.join(' '), privacy: 'private' } }
+  const result = runCli(t, args, { requests: [request, v2FileRequest] })
   assert.deepEqual(output(result), { chatId, files: [generated] })
 })
 
@@ -466,7 +552,7 @@ const projectDir = 'fixture-project'
 
 test('v2 transfer imports an explicit runnable project with text and binary files', t => {
   const manifest = '{"name":"fixture","private":true,"scripts":{"start":"node src/index.js"}}\n'
-  const source = 'console.log("안녕")\n'
+  const source = '\uFEFFconsole.log("안녕")\n'
   const binary = Buffer.from([0, 255, 128])
   const result = runCli(t, [
     ...v2Args, 'create_chat_from_files', projectDir, 'package.json', 'src/index.js', 'assets/icon.png',
