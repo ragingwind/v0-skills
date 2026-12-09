@@ -1,111 +1,84 @@
-# v0 API Scripts
+# v0 CLI reference
 
-## v0.js - Main CLI
+From the repository root, use `node skills/v0/scripts/v0.js --help` to see
+supported commands. From another project, use the absolute path to the installed
+skill's `scripts/v0.js`. The CLI prints results as JSON and errors to standard
+error. Help is plain text and can be read before you configure an API key.
 
-Command-line interface for v0 Platform API.
+## Authentication
 
-### Commands
+Set `V0_API_KEY` in the environment that launches the CLI or agent. Get a key in
+[v0 API key settings](https://v0.app/chat/settings/keys).
 
-```bash
-# List chats
-node scripts/v0.js get_chat_list [limit] [offset]
+For multiple accounts, configure a profile with an environment variable
+reference. Set `V0_TEAM_API_KEY` before using the profile.
 
-# Chat details
-node scripts/v0.js get_chat_details <chatId>
-
-# List versions
-node scripts/v0.js get_version_list <chatId>
-
-# List files in chat
-node scripts/v0.js get_file_list <chatId> [--version <id>]
-
-# Get file contents
-node scripts/v0.js get_file_content <chatId> [file1] [file2]... [--version <id>]
-
-# Search chats
-node scripts/v0.js search_chats <query> [-f]
+```sh
+node skills/v0/scripts/v0.js config profile set team --key 'env://V0_TEAM_API_KEY'
+node skills/v0/scripts/v0.js config profile team
+node skills/v0/scripts/v0.js config show
 ```
 
-### Examples
+The key precedence is `--api-key`, `--profile`, `V0_API_KEY`, then the active
+profile. `config show` includes `keySource` and, when a profile supplies the key,
+`keyProfile`. It masks stored key values. `config profile list` lists profiles.
+`config profile delete <name>` deletes an inactive profile.
 
-```bash
-# List recent chats
-node scripts/v0.js get_chat_list 10 0
+## Commands
 
-# Get all files
-node scripts/v0.js get_file_content my-dashboard
+The v1 API is the default. Add `--api-version v2` to choose v2. Add
+`--profile <name>` to select an account for a command.
 
-# Get files from a specific version
-node scripts/v0.js get_file_content my-dashboard --version b_abc123
+| Command | v1 | v2 |
+| --- | --- | --- |
+| `get_chat_list [limit]` | Optional positional `offset`. Returns `data`. | Optional `--cursor <value>`. Returns `chats` and `cursor`. |
+| `get_chat_details <chatId>` | Chat details. | Chat details. |
+| `search_chats <query>` | Title search. `-f` adds a scan of files across chats. | Title search. Use `get_file_list` for filenames in a specific chat. |
+| `get_file_list <chatId>` | Optional `--version <id>`. | Current source paths and encodings. |
+| `get_file_content <chatId> [files...]` | Optional `--version <id>`. | Current source. Pass exact project-relative paths to select files. |
+| `get_version_list <chatId>` | Lists v1 versions. | Use message history. |
+| `get_message_list <chatId> [limit]` | | Optional `--cursor <value>`. Returns `messages` and `cursor`. |
+| `get_message <chatId> <messageId>` | | Reads one message. |
+| `create_chat <prompt> [--privacy <value>]` | Returns `chatId`, `versionId`, `demoUrl`, and files. | Returns `chatId` and files. |
+| `send_message <chatId> <message>` | Waits for a new version and returns its files. | Returns `chatId`, `messageId`, and files after saving. |
+| `create_chat_from_files <projectDir> <file> [files...]` | | Imports 1–100 explicit files. Accepts `--privacy <value>` and returns `chatId`. |
+| `download_chat_files <chatId> <output.zip>` | | Writes a ZIP to a new path and returns `chatId`, `path`, and `bytes`. |
 
-# List all versions
-node scripts/v0.js get_version_list my-dashboard
+Use `public`, `private`, `team`, `team-edit`, or `unlisted` for `--privacy`.
+
+### v1 version selection
+
+For v1 source reads without `--version`, the CLI selects the newest completed
+version it finds with usable files. `fallback` indicates that the file lookup used
+an older version. File reads omit empty and `GENERATING` content and report the
+number removed in `filtered`. Generation and follow-up results return the files
+provided by the version endpoint.
+
+### v2 source and message history
+
+Pass the previous response's cursor as `--cursor` for the next list page.
+The v2 file commands return the project-relative path in `name`. When content
+is requested, `source` uses the accompanying `encoding`, either `utf8` or
+`base64`. Decode Base64 before writing binary files.
+
+For v2 imports, pass the project root and the exact files to upload. For a ZIP
+download, pass a path whose parent directory exists. Reuse the chat ID from an
+accepted-write error to retry a file read.
+
+## Verification
+
+Run the deterministic CLI suite without a v0 account.
+
+```sh
+node --test skills/v0/scripts/v0.cli.test.js
 ```
 
-## v0.test.js - Test Suite
+With a configured key, the v1 live read suite prints aggregate counts in summary
+mode.
 
-Comprehensive test suite for v0 API commands.
-
-### Usage
-
-```bash
-# Run read-only tests
-node scripts/v0.test.js
-
-# Include write tests (creates real chats)
-node scripts/v0.test.js --write
-
-# Show help
-node scripts/v0.test.js --help
+```sh
+node skills/v0/scripts/v0.test.js --summary
 ```
 
-### Test Coverage
-
-1. **get_chat_list** - Retrieve and validate chat list
-2. **get_file_list** - List files in chat
-3. **get_file_content** (all files) - Retrieve all file contents
-4. **get_file_content** (specific) - Retrieve specific file
-5. **get_chat_details** - Chat details retrieval
-6. **get_version_list** - Version listing
-7. **get_file_content** (specific version) - Version-targeted file retrieval
-8. **search_chats** - Search by name/files
-
-### Output
-
-Tests provide colored output:
-- ✓ Green = Passed
-- ✗ Red = Failed
-- Yellow = Skipped
-
-### Example Output
-
-```
-═══════════════════════════════════════
-  v0 API Test Suite
-═══════════════════════════════════════
-
-▶ Test: get_chat_list
-  ✓ Retrieved 5 chat(s)
-  First chat: abc123
-
-...
-
-═══════════════════════════════════════
-  Test Summary
-═══════════════════════════════════════
-
-Total:   8
-Passed:  8
-Failed:  0
-Skipped: 0
-```
-
-## Setup
-
-Both scripts require `V0_API_KEY` environment variable:
-
-```bash
-export V0_API_KEY=your-api-key
-```
-
-Get your API key from https://v0.dev/chat/settings/keys
+Pass `--write` to the live test only when you intend to create a v0 chat and
+consume generation credits.

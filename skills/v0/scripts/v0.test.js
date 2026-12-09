@@ -11,8 +11,11 @@
 const {
   getChatList, getChatDetails, getFileList, getFileContent, searchChats,
   createChat, pollUntilComplete, sendMessage, waitForNewVersion,
-  getVersionList
+  getVersionList, resolveApiKey
 } = require('./v0.js')
+
+const cliArgs = process.argv.slice(2)
+const summaryOnly = cliArgs.includes('--summary')
 
 const colors = {
   reset: '\x1b[0m',
@@ -25,10 +28,12 @@ const colors = {
 }
 
 function log(message, color = colors.reset) {
+  if (summaryOnly) return
   console.log(`${color}${message}${colors.reset}`)
 }
 
 function logTest(name) {
+  if (summaryOnly) return
   console.log(`\n${colors.cyan}▶ ${name}${colors.reset}`)
 }
 
@@ -283,14 +288,14 @@ const writeTests = {
     logTest('create_chat')
 
     try {
-      console.log('  Creating chat...')
+      logInfo('Creating chat...')
       const chat = await createChat('Create a simple React button component with primary and secondary variants. Use Tailwind CSS.')
       const chatId = chat.id || chat.chatId
 
       if (!chatId) throw new Error('No chatId in response')
       logSuccess(`Chat created: ${chatId}`)
 
-      console.log('  Waiting for generation...')
+      logInfo('Waiting for generation...')
       const version = await pollUntilComplete(chatId, 180000)
       const files = version.files || []
 
@@ -322,10 +327,10 @@ const writeTests = {
       const versionsBefore = await getVersionList(chatId)
       const prevVersionId = (versionsBefore.data || [])[0]?.id
 
-      console.log('  Sending follow-up message...')
+      logInfo('Sending follow-up message...')
       await sendMessage(chatId, 'Add a loading state with a spinner to the button')
 
-      console.log('  Waiting for new version...')
+      logInfo('Waiting for new version...')
       const version = await waitForNewVersion(chatId, prevVersionId, 180000)
       const files = version.files || []
 
@@ -344,6 +349,19 @@ const writeTests = {
 
 // ─── Test Runner ──────────────────────────────────────────────────────────────
 
+async function findFileChat(chats) {
+  for (const chat of chats) {
+    try {
+      const result = await getFileList(chat.id)
+      if (result.files.length) return chat.id
+    } catch (error) {
+      if (!/^Chat .+ has no versions$|^No version with valid files/.test(error.message)) {
+        return chat.id
+      }
+    }
+  }
+}
+
 async function runTests(options = {}) {
   log('\n═══════════════════════════════════════', colors.blue)
   log('  v0 API Test Suite', colors.blue)
@@ -358,14 +376,11 @@ async function runTests(options = {}) {
     else results.failed++
   }
 
-  let testChatId = null
-  let testFileName = null
+  let testChatId
+  let testFileName
 
   try {
-    if (!process.env.V0_API_KEY) {
-      logError('V0_API_KEY environment variable not set')
-      process.exit(1)
-    }
+    resolveApiKey()
 
     // ─── Read Tests ─────────────────────────────────────────────────────
 
@@ -373,22 +388,22 @@ async function runTests(options = {}) {
 
     const chatListResult = await readTests.testGetChatList()
     record(chatListResult)
-    if (chatListResult.data?.data?.length > 0) {
-      testChatId = chatListResult.data.data[0].id
-    }
+    const chats = chatListResult.data?.data || []
+    testChatId = chats[0]?.id
+    const fileChatId = await findFileChat(chats)
     await sleep(500)
 
-    const fileListResult = await readTests.testGetFileList(testChatId)
+    const fileListResult = await readTests.testGetFileList(fileChatId)
     record(fileListResult)
     if (fileListResult.data?.files?.length > 0) {
       testFileName = fileListResult.data.files[0].name
     }
     await sleep(500)
 
-    record(await readTests.testGetFileContent(testChatId))
+    record(await readTests.testGetFileContent(fileChatId))
     await sleep(500)
 
-    record(await readTests.testGetFileContentSpecific(testChatId, testFileName))
+    record(await readTests.testGetFileContentSpecific(fileChatId, testFileName))
     await sleep(500)
 
     record(await readTests.testGetChatDetails(testChatId))
@@ -397,7 +412,7 @@ async function runTests(options = {}) {
     record(await readTests.testGetVersionList(testChatId))
     await sleep(500)
 
-    record(await readTests.testGetFileContentWithVersion(testChatId))
+    record(await readTests.testGetFileContentWithVersion(fileChatId))
     await sleep(500)
 
     record(await readTests.testSearchChats())
@@ -420,11 +435,16 @@ async function runTests(options = {}) {
     }
 
   } catch (error) {
+    record({ success: false })
     logError(`\nUnexpected error: ${error.message}`)
-    console.error(error)
   }
 
   // Summary
+  if (summaryOnly) {
+    console.log(JSON.stringify(results))
+    process.exit(results.failed > 0 ? 1 : 0)
+  }
+
   log('\n═══════════════════════════════════════', colors.blue)
   log('  Test Summary', colors.blue)
   log('═══════════════════════════════════════\n', colors.blue)
@@ -442,17 +462,16 @@ async function runTests(options = {}) {
 }
 
 // CLI
-const cliArgs = process.argv.slice(2)
-
 if (cliArgs.includes('--help') || cliArgs.includes('-h')) {
   console.log('v0 API Test Suite')
   console.log('')
   console.log('Usage:')
   console.log('  node scripts/v0.test.js              Run read-only tests')
   console.log('  node scripts/v0.test.js --write      Include write tests')
+  console.log('  node scripts/v0.test.js --summary    Print only JSON test counts')
   console.log('')
   console.log('Environment:')
-  console.log('  V0_API_KEY    Required. Get from https://v0.dev/chat/settings/keys')
+  console.log('  V0_API_KEY or a configured active profile')
   process.exit(0)
 }
 
