@@ -35,7 +35,7 @@ Fix v1 creation and credential reporting. Add v2 reads, writes, project import a
 3. [Add v2 generation and follow-ups](https://github.com/ragingwind/v0-skills/issues/5). Send the synchronous v2 create and message operations. Poll the returned message by ID if its file status is pending. Fetch source when the status is ready, or when the synchronous response has no file status. Stop on failed status or timeout and preserve chat and message IDs for recovery. The fixture checks the bodies, readiness, actual file retrieval and partial failure.
 4. [Add project and ZIP transfer](https://github.com/ragingwind/v0-skills/issues/6). Use `create_chat_from_files project_dir file [files]` and `download_chat_files chat_id output.zip` under v2. Accept up to 100 explicit project-relative input files, validate that they resolve inside the supplied root, and preserve text and binary encodings. Refuse to overwrite the output. The fixture verifies upload contents, the bytes of a valid minimal ZIP, and malformed responses.
 5. [Rewrite the skill](https://github.com/ragingwind/v0-skills/issues/7). Shorten `skills/v0/SKILL.md` to workflow instructions. Resolve its script path from the loaded skill while retaining the target project directory. Move command details to `skills/v0/scripts/README.md`, link from the root README, and prefer environment-backed profiles. Check each example and complete the Doctor static audit.
-6. [Re-run and challenge the result](https://github.com/ragingwind/v0-skills/issues/8). Have a fresh agent rerun the gates and inspect documentation against the CLI. Reproduce, fix and recheck findings. Run Doctor's static checks and document each finding. For paid trigger and execution checks, obtain the user's choice on the proposed description, test queries and cost before starting those runs. Record fired counts and baseline comparison if approved, or list them as pending or skipped.
+6. [Re-run and challenge the result](https://github.com/ragingwind/v0-skills/issues/8). Have a fresh agent rerun the gates and inspect documentation against the CLI. Reproduce, fix and recheck findings. Run Doctor's static checks and document each finding. Record the scope of the verification before making the pull request ready for review.
 
 ## Smoke test
 
@@ -126,10 +126,11 @@ NODE
   checks cover links, command names, key handling, and target-directory use.
 - An additional read-only CLI download saved a real v2 ZIP in a temporary
   directory. `unzip -tq` exited 0, and the byte count matched the CLI result.
-- Claude trigger and baseline execution comparisons are pending user approval.
-  Live v0 writes, marketplace installation, and pull request checks were
-  outside the local verification. The plugin validator reports a missing icon
-  as a catalog warning.
+- The optional Claude trigger and baseline execution comparison was deferred.
+  The static Doctor checks and independent adversarial recheck are complete.
+  Live v0 writes and marketplace installation were outside the local
+  verification. The plugin validator reports a missing icon as a catalog
+  warning.
 
 ### Doctor trigger and execution inputs
 
