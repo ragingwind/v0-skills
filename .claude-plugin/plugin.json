@@ -2,6 +2,7 @@
   "name": "v0-skills",
   "version": "1.0.0",
   "description": "v0 Platform API development skills and utilities",
+  "license": "MIT",
   "author": {
     "name": "Jimmy Moon",
     "email": "ragingwind@gmail.com"
