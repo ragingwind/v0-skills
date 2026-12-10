@@ -21,6 +21,19 @@ You: "Add a settings page"
 
 **The agent is the best prompt engineer for your project** — it has read every file, knows every pattern, and translates your one-line request into a detailed v0 prompt that produces components matching your codebase from the start.
 
+### What the agent can do
+
+| Capability | Description |
+|------------|-------------|
+| **Analyze** your codebase | Reads relevant pages and components to identify the framework, UI patterns, styling, and import conventions. |
+| **Craft** v0 prompts | Combines your requirements and project conventions into a prompt that covers behavior, UI states, and accessibility. |
+| **Generate** components | Starts a v0 chat from the prompt and retrieves the generated source files. |
+| **Iterate** on designs | Sends follow-up messages in an existing chat and retrieves the updated source. |
+| **Integrate** into your project | Adapts imports, naming, and routing, installs needed dependencies, and runs project checks when you ask to integrate the source. |
+| **Browse** existing v0 work | Lists and searches chats and retrieves files by path. Reads version history and selected versions in v1, and message history and current source in v2. |
+| **Import** a project | Starts a v2 chat from the runnable project files you select. |
+| **Export** project source | Downloads the current source files from a v2 chat as a ZIP. |
+
 ## Install
 
 ```sh
