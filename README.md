@@ -4,6 +4,23 @@
 
 Use the v0 skill to find chats, retrieve generated source, and generate or revise an app using your project's conventions. Its CLI uses v0 Platform API v1 by default and supports v2 workflows through `--api-version v2`.
 
+## Why agent-driven v0?
+
+When you use v0 manually, you write prompts yourself. You have to describe your tech stack, conventions, and requirements from memory. The results need manual adaptation to fit your project.
+
+With this skill, the agent does it all:
+
+```
+You: "Add a settings page"
+  → Agent reads your codebase (Next.js 14, Tailwind, shadcn/ui, App Router...)
+    → Agent crafts a detailed v0 prompt with your exact stack and conventions
+      → Agent calls v0 API → receives generated components
+        → Agent adapts imports, naming, routing to match your project
+          → Code lands in your project, ready to use
+```
+
+**The agent is the best prompt engineer for your project** — it has read every file, knows every pattern, and translates your one-line request into a detailed v0 prompt that produces components matching your codebase from the start.
+
 ## Install
 
 ```sh
