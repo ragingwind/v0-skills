@@ -551,10 +551,13 @@ async function getV1WriteResult(chatId, fetchVersion) {
 async function getV2WriteResult(v2, chatId, message) {
   const messageId = message?.id
   try {
-    if (message) {
-      if (!messageId) throw new Error('v0 did not return a message ID')
-      await v2.waitForFiles(chatId, message)
+    if (!message) {
+      // Create returns only chat metadata. The initial reply can still be saving files.
+      const { messages } = await v2.listMessages(chatId, { limit: '2' })
+      message = messages.find(entry => entry.role === 'assistant')
     }
+    if (!message?.id) throw new Error('v0 did not return a message ID')
+    await v2.waitForFiles(chatId, message)
     const { files } = await v2.getFiles(chatId)
     return { chatId, messageId, files: files.map(formatV2File) }
   } catch (error) {

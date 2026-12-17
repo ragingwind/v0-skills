@@ -479,6 +479,13 @@ function v2Message(filesStatus) {
   return { id: v2MessageId, chatId, role: 'assistant', finishReason: 'stop', filesStatus }
 }
 
+function initialMessages(filesStatus) {
+  return {
+    path: `${v2ChatPath}/messages?limit=2`,
+    response: { messages: [{ role: 'user' }, v2Message(filesStatus)] }
+  }
+}
+
 function v2SendRequest(filesStatus) {
   return {
     path: `${v2ChatPath}/messages`, method: 'POST', key: syntheticKey,
@@ -487,21 +494,32 @@ function v2SendRequest(filesStatus) {
 }
 
 test('v2 write create sends message and privacy, then returns chat ID and files', t => {
-  const result = runCli(t, v2CreateArgs, { requests: [v2CreateRequest, v2FileRequest] })
+  const result = runCli(t, v2CreateArgs, { requests: [
+    v2CreateRequest, initialMessages('pending'),
+    { path: v2MessagePath, response: v2Message('ready') },
+    v2FileRequest
+  ] })
   assert.deepEqual(output(result), { chatId, files: [generated] })
+})
+
+test('v2 create reports the accepted chat without reading files if the initial save fails', t => {
+  const result = runCli(t, v2CreateArgs, { requests: [v2CreateRequest, initialMessages('failed')] })
+  assert.equal(result.status, 1)
+  assert.equal(result.stdout, '')
+  assert.match(result.stderr, new RegExp(`accepted the write for chat ${chatId}.*did not save its files`))
 })
 
 test('v2 create preserves privacy option words in a prompt when privacy is set separately', t => {
   const words = ['Document', '--privacy', 'public', 'usage']
   const args = [...v2Args, 'create_chat', '--privacy', 'private', ...words]
   const request = { ...v2CreateRequest, body: { message: words.join(' '), privacy: 'private' } }
-  const result = runCli(t, args, { requests: [request, v2FileRequest] })
+  const result = runCli(t, args, { requests: [request, initialMessages('ready'), v2FileRequest] })
   assert.deepEqual(output(result), { chatId, files: [generated] })
 })
 
 test('v2 write create reports its chat ID if the accepted write is followed by files HTTP 404', t => {
   const result = runCli(t, v2CreateArgs, { requests: [
-    v2CreateRequest, { path: `${v2ChatPath}/files`, status: 404, response: { message: 'No saved files' } }
+    v2CreateRequest, initialMessages('ready'), { path: `${v2ChatPath}/files`, status: 404, response: { message: 'No saved files' } }
   ] })
   assert.equal(result.status, 1)
   assert.equal(result.stdout, '')
