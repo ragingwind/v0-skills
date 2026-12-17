@@ -1,6 +1,6 @@
 # v0-skills
 
-> Claude Code skill for v0 development
+> An [Agent Skill](https://agentskills.io/) for working with the v0 Platform API
 
 Use the v0 skill to find chats, retrieve generated source, and generate or revise an app using your project's conventions. Its CLI uses v0 Platform API v1 by default and supports v2 workflows through `--api-version v2`.
 
@@ -44,7 +44,7 @@ npx skills add ragingwind/v0-skills -g
 
 Set `V0_API_KEY` in the environment that starts your agent. Get a key in [v0 API key settings](https://v0.app/chat/settings/keys).
 
-Invoke `/v0` in Claude Code, then ask for a task.
+Mention v0 in your request so the agent can select the skill. You can also invoke it explicitly with `$v0` in Codex or `/v0` in Claude Code.
 
 ```text
 Find my v0 settings-page chat and show me app/page.tsx.

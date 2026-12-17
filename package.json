@@ -1,15 +1,19 @@
 {
   "name": "v0-skills",
   "version": "0.1.0",
-  "description": "Claude Code skill for v0 development",
-  "main": "skill.md",
+  "description": "Agent Skill for finding v0 chats, generating UI, and retrieving project source",
   "scripts": {
-    "link": "ln -sf \"$(pwd)/skills/v0\" ~/.claude/skills/v0",
-    "unlink": "rm -f ~/.claude/skills/v0"
+    "link": "npx skills add ./skills/v0 -g",
+    "unlink": "npx skills remove v0 --global"
   },
   "keywords": [
-    "claude-code-skill"
+    "agent-skills",
+    "v0",
+    "vercel"
   ],
-  "author": "",
+  "author": {
+    "name": "Jimmy Moon",
+    "email": "ragingwind@gmail.com"
+  },
   "license": "MIT"
 }

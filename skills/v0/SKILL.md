@@ -1,5 +1,7 @@
 ---
 name: v0
+metadata:
+  author: "Jimmy Moon <ragingwind@gmail.com>"
 description: >-
   Use when the user asks to find a v0 chat, retrieve its generated files, create
   or revise an app in v0, or import a runnable project into v0 or download its

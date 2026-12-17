@@ -15,7 +15,8 @@
       "description": "v0 Platform API development skills and utilities",
       "version": "1.0.0",
       "author": {
-        "name": "hkmoon"
+        "name": "Jimmy Moon",
+        "email": "ragingwind@gmail.com"
       },
       "license": "MIT",
       "category": "productivity",
