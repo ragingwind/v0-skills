@@ -1,4 +1,4 @@
 interface:
   display_name: "v0"
   short_description: "Find v0 chats, generate UI, and retrieve source files"
-  default_prompt: "Use $v0 to find my settings page chat and show me app/page.tsx."
+  default_prompt: "Use $v0 to list my recent v0 chats or generate UI components that match this project."

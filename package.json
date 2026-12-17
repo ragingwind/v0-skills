@@ -4,7 +4,7 @@
   "description": "Agent Skill for finding v0 chats, generating UI, and retrieving project source",
   "scripts": {
     "link": "npx skills add ./skills/v0 -g",
-    "unlink": "npx skills remove v0 --global"
+    "unlink": "npx skills remove v0 -g"
   },
   "keywords": [
     "agent-skills",
